@@ -15,8 +15,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog.solid.tsx'
 import { Kbd, KbdGroup } from '@/components/ui/kbd.solid.tsx'
-import { formatKeys, runCommand, useCommands, useStore } from '../sdk/hooks.ts'
-import { applies, currentContext } from '../sdk/actions.ts'
+import { formatKeys, useCommands, useStore } from '../sdk/hooks.ts'
+import { applies, currentContext, runCommand } from '../sdk/actions.ts'
 import { store } from '../sdk/client.ts'
 import { HOME } from '../sdk/registry.ts'
 
@@ -50,7 +50,7 @@ export function CommandPalette() {
   })
   const run = (id: string) => {
     store.setUi({ paletteOpen: false })
-    runCommand(id)
+    runCommand(id, currentContext(), 'palette')
   }
   return (
     <Dialog onOpenChange={(next) => store.setUi({ paletteOpen: next })} open={open()}>
