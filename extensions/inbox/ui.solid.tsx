@@ -7,7 +7,7 @@ import { inboxItems } from './items.ts'
 import { InboxItems } from './points.ts'
 
 /**
- * Everything that waits on the user, oldest first: open questions and other extensions' items. `failures` holds the
+ * Everything that waits on the user, newest first: open questions and other extensions' items. `failures` holds the
  * inline error card of each provider that throws; `loaded` turns true once the open questions have arrived.
  */
 export function Waiting() {
@@ -25,6 +25,6 @@ export { InboxItems } from './points.ts'
 export { QuestionPane } from './points.ts'
 /**
  * A waiting item, whose unique key selects it from `?inbox=<key>` or `inbox:open { key }`; `at` is when it started
- * waiting, in epoch milliseconds, and orders the list oldest first.
+ * waiting, in epoch milliseconds, and orders the list newest first.
  */
 export type { InboxItem } from './points.ts'
