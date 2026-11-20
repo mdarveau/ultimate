@@ -3,9 +3,11 @@ import { WorkspaceCall } from './call.solid.tsx'
 import { LanderComposer } from './lander-composer.solid.tsx'
 import { LandingNote } from './landing-note.solid.tsx'
 import { LanderLogEntry, LanderReport } from './log.solid.tsx'
+import { PullRequestLink } from './pull-request-link.solid.tsx'
 
 export default defineWebExtension({
   composer: LanderComposer,
+  link: PullRequestLink,
   tools: { workspace: WorkspaceCall },
   entries: {
     'lineage.note': LandingNote,
