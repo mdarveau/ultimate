@@ -62,7 +62,12 @@ are refused. Without one, runs copy the root agent minus the automation tool, on
 fire in UTC and from now (`next: 2026-11-20T13:00:00Z, in 18h`), so a wrong day shows at once.
 
 - `create {name, schedule?|ask?|event?|condition?, once?, secrets?, prompt?, agent?, model?, thinking?, subscribers?,
-  scope?, slug?, to?, key?}`. `key` makes it idempotent: a key an automation already has returns that automation.
+  scope?, slug?, to?, key?, adopt?}`. `key` makes it idempotent: a key an automation already has returns that automation.
+  `adopt` (actions only, user scripts) names an earlier chapter's script folder under `~/.ultimate/automations`: the
+  record keeps it as `script.adopt`, and the first start that finds no `run` in the new folder copies `state/`, then
+  `run` last (so a crash before the copy finished recovers, and later starts copy nothing). The script starts running
+  without a watcher turn. `list`
+  gives each user script its runtime `folder`.
   New ids are `A<n>`; project scripts use slugs.
 - `update {id, …}` may switch between schedule, event and condition; a script stays a script. Changing a script's `ask`
   or `once` resets it: it stops the process and the watcher's turn, clears its failures and `$AUTOMATION_STATE`,

@@ -146,6 +146,7 @@ function backend(host: ExtensionHost) {
     agentConversation,
     deliver,
     tail,
+    folder,
     MANIFEST,
   } = scripts
   async function subscriber(value: unknown): Promise<Subscriber> {
@@ -273,6 +274,7 @@ function backend(host: ExtensionHost) {
       )
     }
     if ((args.action === 'resume' || args.action === 'run') && sub.script) {
+      if (sub.script.adopt) await scripts.adopt(sub.id, sub.script.adopt)
       try {
         await access(runPath(sub), constants.X_OK)
       } catch {
@@ -322,6 +324,7 @@ function backend(host: ExtensionHost) {
         result: Object.values(state.automations).map((s) => ({
           ...s,
           alive: groupAlive(s.script?.pid),
+          ...(s.script && s.scope !== 'project' ? { folder: folder(s.id) } : {}),
         })),
       }
     if (args.action === 'create') {
@@ -384,8 +387,9 @@ function backend(host: ExtensionHost) {
           ask: required(args.ask, 'ask'),
           once: args.once ?? true,
           conversationId,
-          state: 'writing',
+          state: args.adopt ? 'running' : 'writing',
           ...(args.secrets ? { secrets: args.secrets } : {}),
+          ...(args.adopt ? { adopt: args.adopt } : {}),
         },
         subscribers,
         ...runProfile,
@@ -396,6 +400,7 @@ function backend(host: ExtensionHost) {
         ...owed,
       }
       state.automations[id] = sub
+      if (args.adopt) return { result: sub, effect: { id, action: 'resume' } }
       await deliver(tx, sub, 'create', 'writing', sub.script!.ask)
       return { result: sub }
     }
@@ -483,6 +488,9 @@ function backend(host: ExtensionHost) {
         throw new Error('At least one of prompt or subscribers is required')
       if (args.key !== undefined && (typeof args.key !== 'string' || !args.key.trim()))
         throw new Error('key must be a non-empty string')
+      if (args.adopt !== undefined && (args.ask === undefined || args.scope === 'project'))
+        throw new Error('adopt is only for user scripts')
+      if (args.adopt !== undefined) await scripts.adoptable(args.adopt)
     }
     if (args.event !== undefined) {
       const event = TRIGGER_EVENTS.find(({ name }) => name === args.event!.name)
@@ -757,8 +765,7 @@ function backend(host: ExtensionHost) {
       .harness()
       .commit(async (tx) => json(await change(tx, args, prepared, caller)), BACKGROUND_CONTEXT)
     await apply(receipt)
-    if (receipt.effect?.action === 'resume')
-      return json(await scripts.status(required(args.id, 'id')))
+    if (receipt.effect?.action === 'resume') return json(await scripts.status(receipt.effect.id))
     return receipt.result
   }
   async function eventActivationCursor(tx: Tx) {
