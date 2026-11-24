@@ -325,6 +325,27 @@ export const AnswerSpeaker = definePoint<{ entry: EntryRecord; core: JSX.Element
   'ultimate.answerSpeaker',
 )
 /**
+ * The title bar's conversation title, rendered from its `title` text (`workspaces` provides it: `PR #12` links to the
+ * project's GitHub pull request). The last provider renders it; without one the text shows as it is.
+ */
+export const ConversationTitle = definePoint<{ title: string }, JSX.Element>(
+  'ultimate.conversationTitle',
+)
+/**
+ * What the title bar shows after conversation `conversation`'s title and number, kept whole while the title truncates
+ * (`workspaces` provides it: the pull request that holds the conversation's worktree tip). Every provider renders.
+ */
+export const ConversationTitleAside = definePoint<{ conversation: ConversationId }, JSX.Element>(
+  'ultimate.conversationTitleAside',
+)
+/**
+ * A line the title bar shows under non-root conversation `conversation`'s title, such as what the conversation is
+ * about. The last provider renders it; a provider that renders nothing leaves the bar at its single row.
+ */
+export const ConversationTitleBelow = definePoint<{ conversation: ConversationId }, JSX.Element>(
+  'ultimate.conversationTitleBelow',
+)
+/**
  * What conversation `conversation`'s composer says while it is empty (`conversations` provides it: "Message Coach…" for
  * a standing agent with `title: Coach`). Every provider is asked and the last that answers wins, so one naming its own
  * conversations leaves another's. Undefined leaves the earlier providers' answer, the core's text while none answers;

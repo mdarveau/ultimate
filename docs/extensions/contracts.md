@@ -123,10 +123,33 @@ point and lists `provide(Point, value)` under `provides` in `web.solid.tsx`. Bot
 
 The web core declares its own points in the SDK: `ParkedRuns`
 (pause), `RunStart` (tasks), `ConversationKind` (the title bar's kind before a title; messages names coordinator
-branches `branch · coordinator`), `ComposerPlaceholder` (what an empty composer says, the last provider that answers
+branches `branch · coordinator`), `ConversationTitle`, `ConversationTitleAside` and `ConversationTitleBelow` (see
+below), `ComposerPlaceholder` (what an empty composer says, the last provider that answers
 winning; conversations addresses a standing agent by its definition's `title`), `DictationShortcut` (how the talk
 shortcut is pressed, which the core's placeholder names; dictation provides it), `EmptyTranscript` (what a transcript
 shows before its first message; each provider receives `core`, the rendering so far, to keep, wrap or replace;
 conversations shows a standing agent's mark and title), `AnswerSpeaker` (who speaks a final answer, in place of the
 core's "Final answer" heading; messages shows a standing agent's mark and title, else the conversation's model family) and
 `MessageReference` (the copyable reference to a stored message; codemode). The server's counterpart is the extension point above.
+
+The title bar has three UI points, each a Solid component from `@/sdk/solid`:
+
+- `ConversationTitle` takes `{ title }`, the title text, and renders it in place of the plain text. The last provider
+  renders. Workspaces links each `PR #n` to the project's GitHub pull request.
+- `ConversationTitleAside` takes `{ conversation }` and renders after the title and `#id`. The title truncates, but the
+  aside stays whole. Every provider renders. Workspaces shows the pull request that holds the conversation's
+  worktree tip as a `PR #n ↗` chip (its `pullRequest` action).
+- `ConversationTitleBelow` takes `{ conversation }` and renders one line under the title of a non-root conversation.
+  The last provider renders. The core provides none. Keep it to one short line of text: the bar truncates it. A
+  provider that renders nothing leaves the bar at its single row. A project extension provides it so:
+
+  ```tsx
+  import { ConversationTitleBelow, defineWebExtension, provide } from '@/sdk/solid'
+
+  function Tldr(props: { conversation: ConversationId }) {
+    const doc = useDocOf(() => props.conversation, TldrDoc)
+    return <Show when={doc()?.text}>{(text) => text()}</Show>
+  }
+
+  export default defineWebExtension({ provides: [provide(ConversationTitleBelow, Tldr)] })
+  ```

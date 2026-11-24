@@ -6,6 +6,9 @@ import { Button } from '@/components/ui/button.solid.tsx'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.solid.tsx'
 import {
   ConversationKind,
+  ConversationTitle,
+  ConversationTitleAside,
+  ConversationTitleBelow,
   ROOT,
   switchConversation,
   useConversation,
@@ -18,7 +21,8 @@ import type { ConversationSummary } from '../../../shared/protocol.ts'
 import { actions, layout } from '../sdk/actions.ts'
 import { Slot, useProvided } from '../sdk/contribution.solid.tsx'
 import { useExternal } from '../sdk/page.ts'
-import { panelItems, slotItems } from '../sdk/registry.ts'
+import { Provided } from '../sdk/parts.solid.tsx'
+import { panelItems, provisionsOf, slotItems } from '../sdk/registry.ts'
 import { ContributionError } from './contribution-error.solid.tsx'
 import { Shortcut } from './palette.solid.tsx'
 
@@ -85,6 +89,8 @@ function Trail() {
         ? (summary()!.title ?? 'Untitled conversation')
         : ''
   const label = () => kind() ?? summary()?.label
+  const extensions = useExtensions()
+  const titled = () => provisionsOf(extensions(), ConversationTitle.point).length > 0
   return (
     <>
       <For each={trail()} keyed={(conversation) => conversation.id}>
@@ -117,13 +123,38 @@ function Trail() {
           </span>
         </Show>
         <span class="truncate text-[13px] font-medium" title={title()}>
-          {title()}
+          <Show when={titled() && title()} fallback={title()}>
+            {(text) => <Provided input={{ title: text() }} last point={ConversationTitle} />}
+          </Show>
         </span>
-        <Show when={id() !== undefined}>
-          <span class="shrink-0 font-mono text-[11px] text-muted-foreground/70">#{id()}</span>
+        <Show when={id()}>
+          {(shownId) => (
+            <>
+              <span class="shrink-0 font-mono text-[11px] text-muted-foreground/70">
+                #{shownId()}
+              </span>
+              <Provided input={{ conversation: shownId() }} point={ConversationTitleAside} />
+            </>
+          )}
         </Show>
       </Show>
     </>
+  )
+}
+
+function TitleBelow() {
+  const id = useStore((state) => state.view?.conversation.id ?? state.requested)
+  return (
+    <Show when={id() !== ROOT && id()}>
+      {(shownId) => (
+        <div
+          class="-mt-2 min-w-0 truncate pb-1.5 text-[12px] leading-4 text-muted-foreground empty:hidden"
+          data-ui="conversation-title-below"
+        >
+          <Provided input={{ conversation: shownId() }} last point={ConversationTitleBelow} />
+        </div>
+      )}
+    </Show>
   )
 }
 
@@ -144,20 +175,30 @@ export function Header(props: { children?: JSX.Element }) {
   const panelOpen = useRegionOpen('panels')
   return (
     <header
-      class="flex h-10 shrink-0 items-center gap-2 border-b border-border/70 px-2"
+      class="flex min-h-10 shrink-0 items-start gap-2 border-b border-border/70 px-2"
       data-ui="conversation-header"
     >
       <Show when={sidebar()}>
-        <IconButton keys="mod+b" label="Toggle sidebar" onClick={actions.toggleSidebar}>
-          <PanelLeft aria-hidden="true" class="size-4" />
-        </IconButton>
+        <div class="flex h-10 shrink-0 items-center">
+          <IconButton keys="mod+b" label="Toggle sidebar" onClick={actions.toggleSidebar}>
+            <PanelLeft aria-hidden="true" class="size-4" />
+          </IconButton>
+        </div>
       </Show>
-      <div class="flex min-w-0 items-center gap-2">
-        <Show when={props.children !== undefined} fallback={<Trail />}>
-          {props.children}
-        </Show>
-      </div>
-      <div class="ml-auto flex items-center gap-1">
+      <Show
+        when={props.children !== undefined}
+        fallback={
+          <div class="flex min-w-0 flex-col">
+            <div class="flex min-h-10 min-w-0 items-center gap-2">
+              <Trail />
+            </div>
+            <TitleBelow />
+          </div>
+        }
+      >
+        <div class="flex h-10 min-w-0 items-center gap-2">{props.children}</div>
+      </Show>
+      <div class="ml-auto flex h-10 items-center gap-1">
         <Slot fallback={inlineFailure} name="header.right" />
         <Show when={panels()}>
           <IconButton
