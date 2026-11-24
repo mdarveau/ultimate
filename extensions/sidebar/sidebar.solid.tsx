@@ -58,6 +58,8 @@ import {
 import { StartedDoc } from '../messages/refs.ts'
 import { talkToUltimate } from '../subagents/ui.solid.tsx'
 import { PendingAction } from '../workspaces/refs.ts'
+import { FilterBox } from './filter-box.solid.tsx'
+import { conversationFilter } from './filter.ts'
 import { Landed, useLandings } from './landed.solid.tsx'
 import { LanderState } from './lander.solid.tsx'
 import { UnderUltimate } from './points.ts'
@@ -145,16 +147,33 @@ function Tree() {
     Object.entries(data.standingIds() ?? {}).find(([, standing]) => standing === id)?.[0] ??
     `#${id}`
   const flightIds = createMemo(() => new Set(flights()))
+  const [query, setQuery] = createSignal('')
+  const matches = createMemo(() => conversationFilter(query()))
+  const matching = (id: ConversationId) => {
+    const match = matches()
+    return !match || match(data.byConversation(id), data.row(id)?.feature)
+  }
+  const visible = (id: ConversationId, closed: boolean): boolean =>
+    matching(id) ||
+    (branches().get(id) ?? []).some(
+      (branch) =>
+        data.hidden().has(branch) === closed && !flightIds().has(branch) && visible(branch, closed),
+    )
+  const shownFlights = createMemo(() => flights().filter(matching))
   const earlier = createMemo(() => {
     const rest = listed().filter((c) => !data.roots().has(c.id) && !flightIds().has(c.id))
     const ids = new Set(rest.map((c) => c.id))
-    return rest.filter((c) => !c.branchOf || !ids.has(c.branchOf.conversationId)).map((c) => c.id)
+    return rest
+      .filter((c) => !c.branchOf || !ids.has(c.branchOf.conversationId))
+      .map((c) => c.id)
+      .filter((id) => visible(id, false))
   })
   const concluded = createMemo(() => {
     const ids = new Set(hidden().map((c) => c.id))
     return hidden()
       .filter((c) => data.roots().has(c.id) || !c.branchOf || !ids.has(c.branchOf.conversationId))
       .map((c) => c.id)
+      .filter((id) => visible(id, true))
   })
   const ultimate = createMemo(() => data.topLevel().find((c) => c.id === data.ultimateId())?.id)
   const agents = createMemo(() =>
@@ -243,7 +262,10 @@ function Tree() {
     data.roots().has(id) && !closed
       ? []
       : (branches().get(id) ?? []).filter(
-          (branch) => data.hidden().has(branch) === closed && !flightIds().has(branch),
+          (branch) =>
+            data.hidden().has(branch) === closed &&
+            !flightIds().has(branch) &&
+            visible(branch, closed),
         )
   const tree = (id: ConversationId, closed = false) => (
     <ConversationTree id={id} closed={closed} onConclude={onConclude} branches={ownBranches} />
@@ -304,7 +326,16 @@ function Tree() {
           </fieldset>
         </Show>
         <Slot name="sidebar.top" variant="inline" />
-        <InFlight ids={flights().filter((id) => !nested().has(id))} onConclude={onConclude} />
+        <FilterBox
+          empty={!!matches() && !shownFlights().length && !earlier().length && !concluded().length}
+          onChange={setQuery}
+          onOpenFirst={() => {
+            const first = shownFlights()[0] ?? earlier()[0] ?? concluded()[0]
+            if (first !== undefined) shell.switchConversation(first)
+          }}
+          query={query()}
+        />
+        <InFlight ids={shownFlights().filter((id) => !nested().has(id))} onConclude={onConclude} />
       </nav>
       <Show when={summary()}>
         {(row) => (
@@ -328,11 +359,15 @@ function Tree() {
           </section>
         )}
       </Show>
-      <div class="mt-auto pt-3">
-        <HistoryGroup label="Earlier" count={earlier().length}>
+      <div class={cn('pt-3', !matches() && 'mt-auto')}>
+        <HistoryGroup label="Earlier" count={earlier().length} filtering={!!matches()}>
           <For each={earlier()}>{(id) => tree(id)}</For>
         </HistoryGroup>
-        <HistoryGroup label="Concluded" count={hidden().length}>
+        <HistoryGroup
+          label="Concluded"
+          count={matches() ? concluded().length : hidden().length}
+          filtering={!!matches()}
+        >
           <For each={concluded()}>{(id) => tree(id, true)}</For>
         </HistoryGroup>
       </div>
@@ -400,11 +435,13 @@ function ConcludeDialog(props: {
 function HistoryGroup(props: {
   label: 'Earlier' | 'Concluded'
   count: number
+  filtering: boolean
   children: JSX.Element
 }) {
+  const [open, setOpen] = createSignal(false)
   return (
     <Show when={props.count > 0}>
-      <Collapsible class="pt-1">
+      <Collapsible bind={[() => open() || props.filtering, setOpen]} class="pt-1">
         <CollapsibleTrigger
           aria-label={`${props.label} conversations`}
           class={cn(
