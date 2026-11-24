@@ -18,6 +18,8 @@ import { Todos } from '../../todos/server.ts'
 import { Standing } from '../../subagents/api.ts'
 import { ContextUsageDoc } from '../../conversations/api.ts'
 import { SubmitAfter, submitAfter } from '../../conversations/submit.ts'
+import { concludedIn } from '../../conversations/projection.ts'
+import { Workspaces } from '../../workspaces/workspaces.ts'
 import automations, { actions as automationActions, Automations } from '../../automations/server.ts'
 import { Hold } from '../../automations/api.ts'
 import dream, { actions, branched, Next, toolStats, userActions } from '../server.ts'
@@ -62,7 +64,8 @@ async function fixture() {
     new Map<string, unknown>([
       ['messages', { send: async () => ({}), dropped: async () => {} }],
       ['lineage', { rootOf: async () => undefined }],
-      ['conversations', { submitAfter }],
+      ['conversations', { submitAfter, concludedIn }],
+      ['workspaces', { doc: Workspaces }],
       [
         'subagents',
         {
