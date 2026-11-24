@@ -104,6 +104,7 @@
     "extensions/tasks/kinds.ts",
     "extensions/tasks/tree.ts",
     "extensions/sidebar/listed.ts",
+    "extensions/sidebar/filter.ts",
     "extensions/side-chat/logic.ts",
     "extensions/screen-recorder/capture.ts",
     "extensions/dictation/capture.ts",
