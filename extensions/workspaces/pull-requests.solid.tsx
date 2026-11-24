@@ -1,7 +1,7 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { ArrowUpRight } from '@lucide/solid'
 import { For, Show } from 'solid-js'
-import { cn, ROOT, useAction, useConversationSummary } from '@/sdk/solid'
+import { cn, keepLast, ROOT, useAction, useConversationSummary } from '@/sdk/solid'
 import { PullRequestAction } from './refs.ts'
 import type { PullRequest } from './refs.ts'
 import { useGithubRepo } from './ui.solid.tsx'
@@ -53,8 +53,6 @@ const pullStates: Record<PullRequest['state'], string> = {
   closed: 'bg-muted/60 text-muted-foreground',
 }
 
-const quietWithoutWorktreeOrGithub = () => {}
-
 function chipOf(id: ConversationId) {
   const summary = useConversationSummary(() => id)
   const pull = useAction(
@@ -63,7 +61,7 @@ function chipOf(id: ConversationId) {
     {
       conversation: ROOT,
       on: () => summary()?.inputAt,
-      onError: quietWithoutWorktreeOrGithub,
+      onError: keepLast,
     },
   )
   return (

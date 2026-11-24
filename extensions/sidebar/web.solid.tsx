@@ -1,4 +1,4 @@
-import { defineWebExtension } from '@/sdk/solid'
+import { defineWebExtension, hasSidebar } from '@/sdk/solid'
 import { focusFilter } from './filter-box.solid.tsx'
 import { Conversations, Seen } from './sidebar.solid.tsx'
 import { UltimateButton, UltimateWordmark } from './ultimate.solid.tsx'
@@ -16,7 +16,8 @@ export default defineWebExtension({
       title: 'Find a conversation…',
       group: 'Conversations',
       keys: '/',
-      run: (context) => focusFilter(context.toggleSidebar),
+      when: () => hasSidebar(),
+      run: (context) => focusFilter(context.openSidebar),
     },
   ],
 })

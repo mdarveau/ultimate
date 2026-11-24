@@ -59,7 +59,7 @@ import { StartedDoc } from '../messages/refs.ts'
 import { talkToUltimate } from '../subagents/ui.solid.tsx'
 import { PendingAction } from '../workspaces/refs.ts'
 import { FilterBox } from './filter-box.solid.tsx'
-import { conversationFilter } from './filter.ts'
+import { conversationFilter, firstMatch } from './filter.ts'
 import { Landed, useLandings } from './landed.solid.tsx'
 import { LanderState } from './lander.solid.tsx'
 import { UnderUltimate } from './points.ts'
@@ -330,7 +330,11 @@ function Tree() {
           empty={!!matches() && !shownFlights().length && !earlier().length && !concluded().length}
           onChange={setQuery}
           onOpenFirst={() => {
-            const first = shownFlights()[0] ?? earlier()[0] ?? concluded()[0]
+            if (!matches()) return
+            const first =
+              shownFlights()[0] ??
+              firstMatch(earlier(), matching, ownBranches, false) ??
+              firstMatch(concluded(), matching, ownBranches, true)
             if (first !== undefined) shell.switchConversation(first)
           }}
           query={query()}
@@ -439,9 +443,22 @@ function HistoryGroup(props: {
   children: JSX.Element
 }) {
   const [open, setOpen] = createSignal(false)
+  const [openWhileFiltering, setOpenWhileFiltering] = createSignal(true)
+  createEffect(
+    () => props.filtering,
+    (filtering) => {
+      if (!filtering) setOpenWhileFiltering(true)
+    },
+  )
   return (
     <Show when={props.count > 0}>
-      <Collapsible bind={[() => open() || props.filtering, setOpen]} class="pt-1">
+      <Collapsible
+        bind={[
+          () => (props.filtering ? openWhileFiltering() : open()),
+          (next) => (props.filtering ? setOpenWhileFiltering(next) : setOpen(next)),
+        ]}
+        class="pt-1"
+      >
         <CollapsibleTrigger
           aria-label={`${props.label} conversations`}
           class={cn(

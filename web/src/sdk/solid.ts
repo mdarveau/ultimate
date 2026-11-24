@@ -26,6 +26,7 @@ export {
   covered,
   fillComposer,
   focusComposer,
+  hasSidebar,
   getConversation,
   getState,
   insertIntoComposer,

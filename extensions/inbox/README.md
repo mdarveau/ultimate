@@ -36,9 +36,9 @@ out behind its inline error card. Items are entries keyed by string; a question'
 - **Zero**: "Nothing waits on you", the questions answered or dismissed today, and **Back to @ultimate**.
 
 The durable UI key `ext.inbox.selected` holds `{ key, at, open }`. The list and the reading pane show that key if
-present. If it leaves, they show the next one in the list's order (by age, then key), or the last entry if none is
-that new, and the selection moves to that entry, so a newer arrival never takes its place.
-With no selection they show the newest entry. Desktop ignores `open`; the phone's back arrow clears `open` without
+present. The list shows the newest entry first (by age, then key). If the selected entry leaves, they show the next
+older entry. If the selected entry was the oldest, they show the oldest entry that is left. The selection moves to
+that entry, so a newer arrival never takes its place. With no selection they show the newest entry. Desktop ignores `open`; the phone's back arrow clears `open` without
 forgetting the selection.
 
 `?inbox=<key>` on load opens the surface at that entry and removes the parameter from the address. The

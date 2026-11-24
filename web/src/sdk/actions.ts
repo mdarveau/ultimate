@@ -65,6 +65,9 @@ export const layout = {
   },
 }
 
+export const hasSidebar = () =>
+  layout.has('sidebar') && slotItems(registry.getSnapshot(), 'sidebar').length > 0
+
 export type Region = 'sidebar' | 'panels'
 
 export const regionKeys = {
@@ -135,6 +138,7 @@ export const actions: UltimateActions = {
   closePanel: () => setRegionOpen('panels', false),
   togglePanel: () => setRegionOpen('panels', !regionOpen('panels')),
   toggleSidebar: () => setRegionOpen('sidebar', !regionOpen('sidebar')),
+  openSidebar: () => setRegionOpen('sidebar', true),
   runCommand: (id) => runCommand(id),
   open: (dialog) => store.setUi({ dialogs: { ...store.getState().ui.dialogs, [dialog]: true } }),
   close: (dialog) => store.setUi({ dialogs: { ...store.getState().ui.dialogs, [dialog]: false } }),
@@ -214,7 +218,7 @@ const core: CommandContribution[] = [
     id: 'ultimate.sidebar',
     title: 'Toggle the sidebar',
     keys: 'mod+b',
-    when: () => layout.has('sidebar') && slotItems(registry.getSnapshot(), 'sidebar').length > 0,
+    when: () => hasSidebar(),
     run: (context) => context.toggleSidebar(),
   },
 ]

@@ -51,46 +51,46 @@ function readRepo(key: string) {
 
 const pullRequestsByRepoAndTip = new Map<
   string,
-  { at: number; pull: Promise<PullRequest | null> }
+  { until: number; pull: Promise<PullRequest | null> }
 >()
 const openOrMissingPullRequestRecheck = 5 * 60_000
-async function pullRequestContainingCommit(name: string, sha: string): Promise<PullRequest | null> {
-  const { stdout } = await exec(
-    'gh',
-    [
-      'pr',
-      'list',
-      '--repo',
-      name,
-      '--state',
-      'all',
-      '--search',
-      sha,
-      '--json',
-      'number,url,state',
-      '--limit',
-      '1',
-    ],
-    { timeout: 15_000 },
-  )
-  const [found] = JSON.parse(stdout) as { number: number; url: string; state: string }[]
+const mergedOrClosedPullRequestRecheck = 60 * 60_000
+const mostCachedPullRequests = 200
+type GithubPull = {
+  number: number
+  html_url: string
+  state: string
+  merged_at: string | null
+  head: { sha: string }
+}
+export function pullRequestOfCommit(pulls: readonly GithubPull[], sha: string): PullRequest | null {
+  const found = pulls.find((pull) => pull.head.sha === sha) ?? pulls[0]
   if (!found) return null
-  const state = found.state.toLowerCase()
   return {
     number: found.number,
-    url: found.url,
-    state: state === 'merged' || state === 'closed' ? state : 'open',
+    url: found.html_url,
+    state: found.merged_at ? 'merged' : found.state === 'closed' ? 'closed' : 'open',
   }
+}
+async function pullRequestContainingCommit(name: string, sha: string): Promise<PullRequest | null> {
+  const { stdout } = await exec('gh', ['api', `repos/${name}/commits/${sha}/pulls`], {
+    timeout: 15_000,
+  })
+  return pullRequestOfCommit(JSON.parse(stdout) as GithubPull[], sha)
 }
 function pullRequestOf(name: string, sha: string) {
   const key = `${name} ${sha}`
   const cached = pullRequestsByRepoAndTip.get(key)
-  if (cached && Date.now() - cached.at < openOrMissingPullRequestRecheck) return cached.pull
-  const entry = { at: Date.now(), pull: Promise.resolve<PullRequest | null>(null) }
-  const mergedOrClosedIsFinal = Infinity
+  if (cached && Date.now() < cached.until) return cached.pull
+  pullRequestsByRepoAndTip.delete(key)
+  const entry = {
+    until: Date.now() + openOrMissingPullRequestRecheck,
+    pull: Promise.resolve<PullRequest | null>(null),
+  }
   entry.pull = pullRequestContainingCommit(name, sha).then(
     (value) => {
-      if (value && value.state !== 'open') entry.at = mergedOrClosedIsFinal
+      if (value && value.state !== 'open')
+        entry.until = Date.now() + mergedOrClosedPullRequestRecheck
       return value
     },
     function ghUnavailableTriesAgainNextTime() {
@@ -99,6 +99,10 @@ function pullRequestOf(name: string, sha: string) {
     },
   )
   pullRequestsByRepoAndTip.set(key, entry)
+  for (const oldest of pullRequestsByRepoAndTip.keys()) {
+    if (pullRequestsByRepoAndTip.size <= mostCachedPullRequests) break
+    pullRequestsByRepoAndTip.delete(oldest)
+  }
   return entry.pull
 }
 
@@ -139,6 +143,13 @@ export const actions = {
     const tip = await git(workspace.path, 'rev-parse', 'HEAD').catch(() => workspace.base)
     const freshWorktreeTipBelongsToItsTarget = tip === workspace.base
     if (freshWorktreeTipBelongsToItsTarget) return null
+    const ahead = await git(
+      workspace.path,
+      'rev-list',
+      '--count',
+      `refs/heads/${workspace.target}..${tip}`,
+    ).catch(() => '0')
+    if (Number(ahead) === 0) return null
     return pullRequestOf(key.slice('github.com/'.length), tip)
   }),
   progress: implementAction(ProgressAction, (args, { host }) => {

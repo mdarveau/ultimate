@@ -498,6 +498,8 @@ export const { switchConversation, showSurface, runCommand, openPanel, closePane
   actions
 /** The composer input a person can type into now (the main one or a side chat's); `dataset.conversation` is its conversation. */
 export { uncoveredComposer } from './actions.ts'
+/** Whether the page shows a sidebar region with something in it, open or closed: for a command's `when`. */
+export { hasSidebar } from './actions.ts'
 /**
  * `fillComposer(id, text)` replaces conversation `id`'s composer draft, `insertIntoComposer(id, text)` inserts at its
  * cursor. `composerDraft(id)` reads the text, images and number of attached files in its composer (`id` may be a `ComposerTarget`'s `draft` key),

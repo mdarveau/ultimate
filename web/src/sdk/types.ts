@@ -205,6 +205,8 @@ export interface UltimateActions {
   closePanel: () => void
   togglePanel: () => void
   toggleSidebar: () => void
+  /** Open the sidebar; an open sidebar stays open. */
+  openSidebar: () => void
   runCommand: (id: string) => void
   /** Open or close a dialog by id; an overlay reads it with `useDialog(id)`. */
   open: (dialog: string) => void
