@@ -5,6 +5,7 @@ import type {
   InputSubmissionDraft,
   Tx,
 } from '@earendil-works/pi-durable'
+import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import {
@@ -365,7 +366,7 @@ export function supervisor(
           kind === 'writing'
             ? `${brief(sub)}\nWrite and briefly test run, then use automation resume {id:"${sub.id}"}. Ending your turn before resume or escalate escalates it.`
             : kind === 'failed'
-              ? `Automation ${sub.id} "${sub.name}" failed (${sub.script!.failures ?? 1} of ${FAILURE_LIMIT} in a row; the ${FAILURE_LIMIT}rd escalates by itself): ${text}\nInvestigate, fix run, and use automation resume, or automation escalate with a clear reason when it cannot work. Ending your turn without resuming escalates it.\n${sub.scope === 'project' ? `${brief(sub)}\n` : ''}Last 50 log lines:\n${await tail(sub.id)}`
+              ? `Automation ${sub.id} "${sub.name}" failed (${sub.script!.failures ?? 1} of ${FAILURE_LIMIT} in a row; the ${FAILURE_LIMIT}rd escalates by itself): ${text}\nInvestigate, fix run, and use automation resume, or automation escalate with a clear reason when it cannot work. Ending your turn without resuming escalates it.\n${sub.scope === 'project' || sub.script?.adopt ? `${brief(sub)}\n` : ''}Last 50 log lines:\n${await tail(sub.id)}`
               : `Automation ${sub.id} "${sub.name}" ${kind}: ${text}`
         const alreadyMessagedUltimate =
           kind === 'escalated'
@@ -730,8 +731,9 @@ export function supervisor(
         if (!isMissing(error)) throw error
       },
     )
-    await cp(join(source, 'run'), join(dir, 'run.adopting'), { force: true })
-    await rename(join(dir, 'run.adopting'), copiedRunMarksAFinishedAdoption)
+    const ownCopyForConcurrentLaunches = join(dir, `run.adopting-${randomUUID()}`)
+    await cp(join(source, 'run'), ownCopyForConcurrentLaunches, { force: true })
+    await rename(ownCopyForConcurrentLaunches, copiedRunMarksAFinishedAdoption)
   }
   async function effect(value: Effect) {
     if (value.action === 'resume') {
