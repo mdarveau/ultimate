@@ -53,7 +53,7 @@ const nouns: Record<keyof Seed['counts'], [string, string]> = {
   questions: ['question', 'questions'],
   automations: ['automation', 'automations'],
   scripts: ['script', 'scripts'],
-  branches: ['session', 'sessions'],
+  branches: ['branch', 'branches'],
 }
 
 export function CarriedCard(props: { entry: EntryRecord }) {

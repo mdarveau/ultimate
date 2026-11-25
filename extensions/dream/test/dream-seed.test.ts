@@ -24,6 +24,7 @@ import { UiState } from '../../../shared/ui-state.ts'
 import { Todos } from '../../todos/server.ts'
 import { createChild } from '../../subagents/children.ts'
 import { Standing, SubagentsApi } from '../../subagents/api.ts'
+import { Family } from '../../models/api.ts'
 import automations, { actions as automationActions, Automations } from '../../automations/server.ts'
 import type { Automation } from '../../automations/types.ts'
 import type { Seed } from '../types.ts'
@@ -57,6 +58,8 @@ async function fixture() {
     async (extension, action, args, _signal, conversationId) => {
       if (extension !== 'automations' || !['list', 'create', 'describe'].includes(action))
         throw new Error(`Unexpected action ${extension}/${action}`)
+      if (action === 'create' && (args as { name?: string }).name === 'Broken')
+        throw new Error('create refused')
       if (action === 'create' && (args as { adopt?: string }).adopt && !deliveredAtFirstCreate)
         deliveredAtFirstCreate = await admitted()
       const result = await automationActions[action as 'list' | 'create' | 'describe'](args, {
@@ -136,15 +139,15 @@ async function fixture() {
         residents: async () => [{ name: 'ultimate', description: '' }],
         createChild: (tx: Tx, options: Parameters<typeof createChild>[2]) =>
           createChild(host, tx, options),
-        standing: async () =>
+        standing: async (name: string) =>
           opened.harness.commit(async (tx) => {
             const standing = await tx.doc(Standing, ROOT_CONVERSATION_ID)
-            if (!standing.ultimate) {
+            if (!standing[name]) {
               const created = await tx.createConversation({ ownership: { kind: 'ownerless' } })
               await configure(tx, created.id, {})
-              standing.ultimate = created.id
+              standing[name] = created.id
             }
-            return standing.ultimate
+            return standing[name]
           }, context),
       },
     invoke,
@@ -520,6 +523,32 @@ it('carries event and standing context triggers, but leaves numeric context targ
   )
 })
 
+it('keeps seeding when one automation create throws: a to-do, a receipt, and the morning card', async () => {
+  const f = await fixture()
+  await f.source()
+  const seed = await buildSeed(f.host, PREPARED)
+  seed.automations = [
+    { name: 'Broken', prompt: 'Fail', schedule: { kind: 'every', ms: 86400000 } },
+    { name: 'Daily', prompt: 'Review', schedule: { kind: 'every', ms: 86400000 } },
+  ]
+  await writeSeed(join(f.home, 'chapters', 'broken'), seed)
+  await f.close()
+  await requestChapter(f.home, 'broken')
+  await f.open()
+  expect((await f.harness.snapshot(SeedState, ROOT_CONVERSATION_ID, context))!.automations).toEqual(
+    ['Broken', 'Daily'],
+  )
+  expect(await f.todos()).toContain(
+    'Recreate automation (Broken), not carried (Error: create refused)',
+  )
+  expect(
+    Object.values((await f.harness.snapshot(Automations, context))!.automations).map(
+      ({ name }) => name,
+    ),
+  ).toEqual(['Daily'])
+  expect(await f.admitted()).toEqual(['dream.chapter'])
+})
+
 it.each([true, false])(
   'settles a switching sleep on open and clears the chapter-change lock: switched = %s',
   async (switched) => {
@@ -682,6 +711,12 @@ it('recreates each open card session with a pointer back, its watcher resumed fr
     const card = await make('Card 2311: substitute texts', 'coordinator')
     const done = await make('Concluded card', 'coordinator')
     const watcher = await make('A37 · PR #2342', 'watcher')
+    const agent = await tx.doc(AgentDoc, card)
+    agent.tools = ['read', 'bash']
+    agent.modelTools = ['read']
+    ;(await tx.doc(Family, card)).name = 'opus'
+    const voice = await tx.createConversation({ ownership: { kind: 'ownerless' } })
+    ;(await tx.doc(Standing, ROOT_CONVERSATION_ID)).voice = voice.id
     ;(await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(card)] = {
       path: '/tmp/wt',
       branch: 'card-2311',
@@ -706,7 +741,31 @@ it('recreates each open card session with a pointer back, its watcher resumed fr
       state: 'delivered',
       questions: [{ text: 'Merge PR #2342?', kind: 'confirm' }],
     })
+    board.messages.push({
+      id: 105,
+      from: voice.id,
+      to: 'user',
+      text: 'Which voice?',
+      at: 1,
+      reply: true,
+      state: 'delivered',
+    })
     return { card, done, watcher }
+  }, context)
+  const forkPoint = await f.harness.commit(
+    (tx) => tx.appendEntry(ids.done, { kind: 'pi.reset', head: 'self' }),
+    context,
+  )
+  await f.harness.commit(async (tx) => {
+    const underDone = await tx.forkConversation(ids.done, forkPoint.id, {
+      ownership: { kind: 'ownerless' },
+    })
+    ;(await tx.doc(Branch, underDone.id)).branch = {
+      from: ids.done,
+      at: forkPoint.id,
+      intent: 'Branch of a concluded card',
+    }
+    ;(await tx.doc(Metadata, underDone.id)).title = 'Branch of a concluded card'
   }, context)
   const old = (id: string) => join(f.home, '.ultimate/automations', 'old@cards-not-notes', id)
   for (const id of ['A37', 'A4', 'A9']) {
@@ -754,10 +813,14 @@ it('recreates each open card session with a pointer back, its watcher resumed fr
       title: 'Card 2311: substitute texts',
       label: 'coordinator',
       instructions: 'Coordinate one card.',
+      tools: ['read', 'bash'],
+      modelTools: ['read'],
+      family: 'opus',
       git: 'card-2311',
       abstract: '- Now: waiting on CI for PR #2342',
     },
   ])
+  expect(seed.questions.find(({ ref }) => ref === '#105')?.from).toBe('@voice')
   await writeSeed(join(f.home, 'chapters', 'fresh-roots'), seed)
   await f.close()
   await requestChapter(f.home, 'fresh-roots')
@@ -770,11 +833,14 @@ it('recreates each open card session with a pointer back, its watcher resumed fr
   expect((await f.harness.snapshot(AgentDoc, next, context))?.instructions).toBe(
     'Coordinate one card.',
   )
+  expect((await f.harness.snapshot(AgentDoc, next, context))?.tools).toEqual(['read', 'bash'])
+  expect((await f.harness.snapshot(AgentDoc, next, context))?.modelTools).toEqual(['read'])
+  expect((await f.harness.snapshot(Family, next, context))?.name).toBe('opus')
   const ultimateHere = (await f.harness.snapshot(Standing, ROOT_CONVERSATION_ID, context))!.ultimate
   expect((await f.harness.snapshot(f.host.doc('board.started')!, next, context))?.by).toBe(
     ultimateHere,
   )
-  // The carried branch starts only after its question card and watcher exist.
+  // The carried branch starts only after its question card and its watcher exist: it cannot make a second watcher.
   expect(await f.admitted()).toEqual(['dream.carried', 'dream.chapter'])
   const firstCreate = Math.min(
     ...f.invoke.mock.calls.flatMap(([, action], index) =>
@@ -782,7 +848,7 @@ it('recreates each open card session with a pointer back, its watcher resumed fr
     ),
   )
   expect(Math.max(...f.sent.mock.invocationCallOrder)).toBeLessThan(firstCreate)
-  expect(f.handedOffAtFirstCreate()).toEqual(['dream.carried'])
+  expect(f.handedOffAtFirstCreate()).toEqual([])
   const first = async () =>
     f.harness.commit(
       async (tx) =>
@@ -820,6 +886,12 @@ it('recreates each open card session with a pointer back, its watcher resumed fr
       ([, , requestId]) => requestId === 'seed:fresh-roots:question:#104',
     )?.[0],
   ).toBe(next)
+  const voiceHere = (await f.harness.snapshot(Standing, ROOT_CONVERSATION_ID, context))!.voice
+  expect(
+    f.sent.mock.calls.find(
+      ([, , requestId]) => requestId === 'seed:fresh-roots:question:#105',
+    )?.[0],
+  ).toBe(voiceHere)
   // Reopening carries nothing twice.
   await f.close()
   await f.open()

@@ -13,6 +13,7 @@ import { Branch, LineageApi, Memory, Roots, Tally } from '../lineage/api.ts'
 import { Messages, MessagesApi } from '../messages/api.ts'
 import { ConversationsApi } from '../conversations/api.ts'
 import { WorkspacesApi } from '../workspaces/api.ts'
+import { Family } from '../models/api.ts'
 import type { Automation, AutomationListItem } from '../automations/types.ts'
 import { BuiltInDoc, PauseDoc } from './built-ins.ts'
 import { DreamDoc } from './refs.ts'
@@ -84,6 +85,29 @@ async function exportedDocument<T>(
   return (await tx.doc(token, id)) as unknown as T
 }
 
+function concludedWithDescendants(
+  records: readonly {
+    id: ConversationId
+    owner?: { conversationId: ConversationId }
+    parent?: { conversationId: ConversationId }
+  }[],
+  concluded: ReadonlySet<ConversationId>,
+) {
+  const hidden = new Set(concluded)
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const { id, owner, parent } of records) {
+      const above = owner?.conversationId ?? parent?.conversationId
+      if (above !== undefined && hidden.has(above) && !hidden.has(id)) {
+        hidden.add(id)
+        changed = true
+      }
+    }
+  }
+  return hidden
+}
+
 const STANDING_OR_RUN_LABELS = new Set(['watcher', 'automation', 'agent', 'lander'])
 
 async function carriedBranches(host: ExtensionHost, tx: Tx, ultimate: ConversationId) {
@@ -95,30 +119,37 @@ async function carriedBranches(host: ExtensionHost, tx: Tx, ultimate: Conversati
   const abstracts: Record<string, { text: string }> = {}
   for (const root of roots) Object.assign(abstracts, (await tx.doc(Tally, root)).abstracts)
   const branches: Seed['branches'] = []
+  const records = []
   let cursor
   do {
     const page = await tx.scanConversations({}, 100, cursor)
-    for (const record of page.items) {
-      const id = record.id
-      if (record.owner || roots.includes(id) || standing.has(id) || id === ultimate) continue
-      if (concluded.has(id) || id === dream || !(await tx.doc(Branch, id)).branch) continue
-      const metadata = await tx.doc(host.metadata, id)
-      if (metadata.label && STANDING_OR_RUN_LABELS.has(metadata.label)) continue
-      const agent = await tx.doc(AgentDoc, id)
-      const workspace = workspaces[String(id)]
-      branches.push({
-        id,
-        title: metadata.title ?? `#${id}`,
-        ...(metadata.label ? { label: metadata.label } : {}),
-        ...(agent.instructions ? { instructions: agent.instructions } : {}),
-        ...(agent.model ? { model: agent.model } : {}),
-        ...(agent.thinkingLevel ? { thinking: agent.thinkingLevel } : {}),
-        ...(workspace?.branch && workspace.state !== 'removed' ? { git: workspace.branch } : {}),
-        ...(abstracts[String(id)] ? { abstract: abstracts[String(id)].text } : {}),
-      })
-    }
+    records.push(...page.items)
     cursor = page.next
   } while (cursor)
+  const hidden = concludedWithDescendants(records, concluded)
+  for (const record of records) {
+    const id = record.id
+    if (record.owner || roots.includes(id) || standing.has(id) || id === ultimate) continue
+    if (hidden.has(id) || id === dream || !(await tx.doc(Branch, id)).branch) continue
+    const metadata = await tx.doc(host.metadata, id)
+    if (metadata.label && STANDING_OR_RUN_LABELS.has(metadata.label)) continue
+    const agent = await tx.doc(AgentDoc, id)
+    const family = (await tx.doc(Family, id)).name
+    const workspace = workspaces[String(id)]
+    branches.push({
+      id,
+      title: metadata.title ?? `#${id}`,
+      ...(metadata.label ? { label: metadata.label } : {}),
+      ...(agent.instructions ? { instructions: agent.instructions } : {}),
+      ...(agent.model ? { model: agent.model } : {}),
+      ...(agent.thinkingLevel ? { thinking: agent.thinkingLevel } : {}),
+      ...(agent.tools ? { tools: agent.tools } : {}),
+      ...(agent.modelTools ? { modelTools: agent.modelTools } : {}),
+      ...(family ? { family } : {}),
+      ...(workspace?.branch && workspace.state !== 'removed' ? { git: workspace.branch } : {}),
+      ...(abstracts[String(id)] ? { abstract: abstracts[String(id)].text } : {}),
+    })
+  }
   return branches
 }
 
@@ -143,6 +174,14 @@ export async function buildSeed(host: ExtensionHost, prepared: Prepared): Promis
         if (!memories[slug] || memory.updated > memories[slug].updated) memories[slug] = memory
       }
     }
+    const standingNames = new Map(
+      Object.entries(await tx.doc(Standing, ROOT_CONVERSATION_ID)).map(([name, id]) => [
+        id,
+        `@${name}`,
+      ]),
+    )
+    const portable = (subscriber: ConversationId | string) =>
+      typeof subscriber === 'string' ? subscriber : (standingNames.get(subscriber) ?? subscriber)
     const questions: Seed['questions'] = []
     for (const message of (await tx.doc(Messages, ROOT_CONVERSATION_ID)).messages) {
       if (!openQuestion(message)) continue
@@ -150,7 +189,7 @@ export async function buildSeed(host: ExtensionHost, prepared: Prepared): Promis
       questions.push({
         text: message.text,
         ref,
-        ...(typeof message.from === 'number' ? { from: message.from } : {}),
+        ...(typeof message.from === 'number' ? { from: portable(message.from) } : {}),
         ...(message.questions?.length ? { questions: message.questions } : {}),
       })
     }
@@ -203,14 +242,6 @@ export async function buildSeed(host: ExtensionHost, prepared: Prepared): Promis
       names.add(name)
     }
     const branches = await carriedBranches(host, tx, ultimate)
-    const standingNames = new Map(
-      Object.entries(await tx.doc(Standing, ROOT_CONVERSATION_ID)).map(([name, id]) => [
-        id,
-        `@${name}`,
-      ]),
-    )
-    const portable = (subscriber: ConversationId | string) =>
-      typeof subscriber === 'string' ? subscriber : (standingNames.get(subscriber) ?? subscriber)
     const watchers = automations
       .filter((item) => item.enabled && item.script)
       .map(({ id, scope, name, script, prompt, agent, model, thinking, subscribers, folder }) => ({
@@ -315,6 +346,10 @@ export async function applySeed(host: ExtensionHost) {
       receipt.announce = true
     }, context)
   }
+  const leaveTodo = async (tx: Tx, text: string) => {
+    const todos = await exportedDocument<{ next: number; items: Todo[] }>(host, tx, 'todos')
+    todos.items.push({ owner: 'ultimate', text, id: todos.next++, at: Date.now() })
+  }
   const signal = new AbortController().signal
   const schedulersAfterSeedCommit = seed.automations
   for (const automation of schedulersAfterSeedCommit) {
@@ -322,15 +357,26 @@ export async function applySeed(host: ExtensionHost) {
     const receipt = await harness.snapshot(SeedState, ROOT_CONVERSATION_ID, context)
     const uniqueNameAlreadyRecreated = receipt?.automations.includes(automation.name)
     if (uniqueNameAlreadyRecreated) continue
-    await host.invoke(
-      'automations',
-      'create',
-      { ...automation, key: `seed:${host.chapter.name}:${automation.name}` },
-      signal,
-    )
+    const failure = await host
+      .invoke(
+        'automations',
+        'create',
+        { ...automation, key: `seed:${host.chapter.name}:${automation.name}` },
+        signal,
+      )
+      .then(
+        () => undefined,
+        (error: unknown) => String(error),
+      )
     await harness.commit(async (tx) => {
       const saved = await tx.doc(SeedState, ROOT_CONVERSATION_ID)
-      if (!saved.automations.includes(automation.name)) saved.automations.push(automation.name)
+      if (saved.automations.includes(automation.name)) return
+      saved.automations.push(automation.name)
+      if (failure)
+        await leaveTodo(
+          tx,
+          `Recreate automation (${automation.name}), not carried (${failure}): ${JSON.stringify(automation)}`,
+        )
     }, context)
   }
   const carriesWork = seed.branches !== undefined
@@ -341,14 +387,20 @@ export async function applySeed(host: ExtensionHost) {
       : subscriber === seed.continues.conversation
         ? '@ultimate'
         : branches[String(subscriber)]
-  const leaveTodo = async (tx: Tx, text: string) => {
-    const todos = await exportedDocument<{ next: number; items: Todo[] }>(host, tx, 'todos')
-    todos.items.push({ owner: 'ultimate', text, id: todos.next++, at: Date.now() })
-  }
+  const standingHere = (name: string) =>
+    host
+      .need(SubagentsApi)
+      .standing(name.slice(1), context)
+      .catch(() => ultimate)
   for (const question of carriesWork ? seed.questions : []) {
     const done = await harness.snapshot(SeedState, ROOT_CONVERSATION_ID, context)
     if (done?.questions?.includes(question.ref)) continue
-    const asker = (question.from !== undefined && branches[String(question.from)]) || ultimate
+    const asker =
+      typeof question.from === 'string'
+        ? question.from === '@ultimate'
+          ? ultimate
+          : await standingHere(question.from)
+        : (question.from !== undefined && branches[String(question.from)]) || ultimate
     const failure = await host
       .need(MessagesApi)
       .send(
@@ -377,30 +429,6 @@ export async function applySeed(host: ExtensionHost) {
         )
     }, context)
   }
-  const handOff = await Promise.all(
-    (seed.branches ?? []).flatMap((branch) => {
-      const id = branches[String(branch.id)]
-      return id === undefined
-        ? []
-        : [harness.conversation(id, context).then((handle) => ({ branch, handle: handle! }))]
-    }),
-  )
-  await harness.commit(async (tx) => {
-    const receipt = await tx.doc(SeedState, ROOT_CONVERSATION_ID)
-    if (receipt.handedOff) return
-    receipt.handedOff = true
-    for (const { branch, handle } of handOff)
-      await handle.submit(tx, {
-        type: 'input',
-        requestId: `dream.carried:${host.chapter.name}:${branch.id}`,
-        content: carriedPrompt(seed, branch),
-        entry: {
-          kind: 'dream.carried',
-          data: { from: seed.from, conversation: branch.id, title: branch.title },
-        },
-        whenBusy: 'followUp',
-      })
-  }, context)
   for (const script of carriesWork ? seed.scripts : []) {
     if (script.scope === 'project' || !script.folder) continue
     const done = await harness.snapshot(SeedState, ROOT_CONVERSATION_ID, context)
@@ -452,6 +480,30 @@ export async function applySeed(host: ExtensionHost) {
         )
     }, context)
   }
+  const handOff = await Promise.all(
+    (seed.branches ?? []).flatMap((branch) => {
+      const id = branches[String(branch.id)]
+      return id === undefined
+        ? []
+        : [harness.conversation(id, context).then((handle) => ({ branch, handle: handle! }))]
+    }),
+  )
+  await harness.commit(async (tx) => {
+    const receipt = await tx.doc(SeedState, ROOT_CONVERSATION_ID)
+    if (receipt.handedOff) return
+    receipt.handedOff = true
+    for (const { branch, handle } of handOff)
+      await handle.submit(tx, {
+        type: 'input',
+        requestId: `dream.carried:${host.chapter.name}:${branch.id}`,
+        content: carriedPrompt(seed, branch),
+        entry: {
+          kind: 'dream.carried',
+          data: { from: seed.from, conversation: branch.id, title: branch.title },
+        },
+        whenBusy: 'followUp',
+      })
+  }, context)
   const announcer = (await harness.conversation(ultimate, context))!
   await harness.commit(async (tx) => {
     const receipt = await tx.doc(SeedState, ROOT_CONVERSATION_ID)
@@ -481,7 +533,7 @@ export async function applySeed(host: ExtensionHost) {
 function carriedPrompt(seed: Seed, branch: Seed['branches'][number]) {
   const { from } = seed
   return [
-    `You continue ${from.name}#${branch.id} « ${branch.title} » from Chapter ${from.number} · ${from.name}, which the project left for a new chapter. That conversation stays on disk: read it with codemode \`ultimate.entries(${branch.id}, { chapter: '${from.name}' })\` and \`ultimate.search(text, { chapter: '${from.name}' })\` before acting.`,
+    `You continue ${from.name}#${branch.id} "${branch.title}" from Chapter ${from.number} · ${from.name}, which the project left for a new chapter. That conversation stays on disk: read it with codemode \`ultimate.entries(${branch.id}, { chapter: '${from.name}' })\` and \`ultimate.search(text, { chapter: '${from.name}' })\` before acting.`,
     ...(branch.abstract ? ['', 'Its last abstract:', branch.abstract] : []),
     ...(branch.git
       ? [
@@ -554,6 +606,10 @@ async function carryBranches(host: ExtensionHost, seed: Seed, ultimate: Conversa
       const { id } = forked
       saved.branches[String(branch.id)] = id
       if (branch.instructions) await configure(tx, id, { instructions: branch.instructions })
+      const agent = await tx.doc(AgentDoc, id)
+      if (branch.tools) agent.tools = branch.tools
+      if (branch.modelTools) agent.modelTools = branch.modelTools
+      if (branch.family) (await tx.doc(Family, id)).name = branch.family
       if (branch.label) (await tx.doc(host.metadata, id)).label = branch.label
       const startedByThisChaptersUltimate = await exportedDocument<{ by?: ConversationId }>(
         host,

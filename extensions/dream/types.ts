@@ -1,17 +1,22 @@
-import type { ConversationId } from '@earendil-works/pi-durable'
+import type { AgentState, ConversationId } from '@earendil-works/pi-durable'
 import type { ConversationSummary } from '../../shared/protocol.ts'
 import type { MemoryItem } from '../lineage/refs.ts'
 import type { Todo } from '../todos/refs.ts'
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
 import type { CreateArgs, Schedule } from '../automations/refs.ts'
-import type { Question } from '../messages/api.ts'
+import type { Question } from '../messages/refs.ts'
 
 export type Seed = {
   from: { name: string; number: number }
   learned: string[]
   memories: Record<string, MemoryItem>
   todos: Pick<Todo, 'text' | 'owner'>[]
-  questions: { text: string; ref: string; from?: ConversationId; questions?: Question[] }[]
+  questions: {
+    text: string
+    ref: string
+    from?: ConversationId | string
+    questions?: Question[]
+  }[]
   branches: {
     id: ConversationId
     title: string
@@ -19,6 +24,9 @@ export type Seed = {
     instructions?: string
     model?: { provider: string; modelId: string }
     thinking?: ModelThinkingLevel
+    tools?: AgentState['tools']
+    modelTools?: AgentState['modelTools']
+    family?: string
     git?: string
     abstract?: string
   }[]
