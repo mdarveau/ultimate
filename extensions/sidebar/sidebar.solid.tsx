@@ -159,7 +159,8 @@ function Tree() {
       (branch) =>
         data.hidden().has(branch) === closed && !flightIds().has(branch) && visible(branch, closed),
     )
-  const shownFlights = createMemo(() => flights().filter(matching))
+  // In flight's own rows: a branch nested under its standing agent shows there, so the filter's count and Enter skip it.
+  const shownFlights = createMemo(() => flights().filter((id) => !nested().has(id) && matching(id)))
   const earlier = createMemo(() => {
     const rest = listed().filter((c) => !data.roots().has(c.id) && !flightIds().has(c.id))
     const ids = new Set(rest.map((c) => c.id))
@@ -304,7 +305,12 @@ function Tree() {
                   fallback={
                     <div>
                       {tree(agent().id)}
-                      <Show when={standingFlights().get(agent().id)}>
+                      <Show
+                        when={(() => {
+                          const ids = standingFlights().get(agent().id)?.filter(matching)
+                          return ids?.length ? ids : undefined
+                        })()}
+                      >
                         {(ids) => (
                           <StandingFlights
                             ids={ids()}
@@ -339,7 +345,7 @@ function Tree() {
           }}
           query={query()}
         />
-        <InFlight ids={shownFlights().filter((id) => !nested().has(id))} onConclude={onConclude} />
+        <InFlight ids={shownFlights()} onConclude={onConclude} />
       </nav>
       <Show when={summary()}>
         {(row) => (
