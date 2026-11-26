@@ -159,7 +159,6 @@ function Tree() {
       (branch) =>
         data.hidden().has(branch) === closed && !flightIds().has(branch) && visible(branch, closed),
     )
-  // In flight's own rows: a branch nested under its standing agent shows there, so the filter's count and Enter skip it.
   const shownFlights = createMemo(() => flights().filter((id) => !nested().has(id) && matching(id)))
   const earlier = createMemo(() => {
     const rest = listed().filter((c) => !data.roots().has(c.id) && !flightIds().has(c.id))
